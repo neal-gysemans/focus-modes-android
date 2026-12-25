@@ -14,8 +14,10 @@ import be.nealgysemans.focusmodes.di.AppGraph
  * anything — it calls `ModeEngine.reconcile()`, which recomputes the desired mode
  * from the clock and converges, then re-arms the next boundary.
  *
- * Also handles `ACTION_MY_PACKAGE_REPLACED`, because an app update has exactly the
- * same effect on armed alarms as a reboot.
+ * Also handles `ACTION_MY_PACKAGE_REPLACED` (an app update wipes armed alarms too),
+ * plus `ACTION_TIME_SET` and `ACTION_TIMEZONE_CHANGED` (manual clock edits and travel
+ * across timezones invalidate the armed `RTC_WAKEUP` instant and can move the device
+ * into or out of a scheduled window).
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -35,6 +37,8 @@ class BootReceiver : BroadcastReceiver() {
         val HANDLED_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
         )
     }
 }
