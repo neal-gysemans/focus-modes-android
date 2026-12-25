@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZonedDateTime
 
 /**
  * The clock arithmetic every schedule depends on.
@@ -224,6 +225,21 @@ class ScheduleWindowsTest {
         assertEquals(
             dstSunday.at("09:00"),
             listOf(sundayMorning).nextBoundaryAfter(dstSunday.at("08:00")),
+        )
+
+        // During the repeated 02:00..02:59 hour, both offsets (+02:00 then +01:00) are emitted.
+        val overlapStart = testWindow("trigger-overlap", "overlap", 2 * 60 + 30, 7 * 60, setOf(7))
+        val firstOccurrence = ZonedDateTime.parse("2026-10-25T02:30+02:00[Europe/Brussels]")
+        val secondOccurrence = ZonedDateTime.parse("2026-10-25T02:30+01:00[Europe/Brussels]")
+        assertEquals(
+            firstOccurrence,
+            listOf(overlapStart).nextBoundaryAfter(
+                ZonedDateTime.parse("2026-10-25T01:30+02:00[Europe/Brussels]"),
+            ),
+        )
+        assertEquals(
+            secondOccurrence,
+            listOf(overlapStart).nextBoundaryAfter(firstOccurrence),
         )
     }
 

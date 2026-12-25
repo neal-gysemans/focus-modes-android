@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import be.nealgysemans.focusmodes.di.AppGraph
+import java.util.TimeZone
 
 /**
  * Re-establishes state after a reboot.
@@ -15,15 +16,21 @@ import be.nealgysemans.focusmodes.di.AppGraph
  * from the clock and converges, then re-arms the next boundary.
  *
  * Also handles `ACTION_MY_PACKAGE_REPLACED` (an app update wipes armed alarms too),
- * plus `ACTION_TIME_SET` and `ACTION_TIMEZONE_CHANGED` (manual clock edits and travel
- * across timezones invalidate the armed `RTC_WAKEUP` instant and can move the device
- * into or out of a scheduled window).
+ * plus `ACTION_TIME_CHANGED` (`TIME_SET`) and `ACTION_TIMEZONE_CHANGED` (manual clock
+ * edits and travel across timezones invalidate the armed `RTC_WAKEUP` instant and can
+ * move the device into or out of a scheduled window).
  */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in HANDLED_ACTIONS) return
         Log.d(TAG, "reconciling after ${intent.action}")
+        if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            // In a warm process this broadcast can run before ActivityThread processes its
+            // async UPDATE_TIME_ZONE IPC; clear the cached default so ZoneId.systemDefault()
+            // reloads the new system zone immediately before reconcile runs.
+            TimeZone.setDefault(null)
+        }
         // goAsync so the reconcile — which reads SQLite and DataStore and talks to
         // NotificationManager — can finish off the main thread while the process is
         // still held alive. reconcileAsync re-arms the next boundary itself, which is

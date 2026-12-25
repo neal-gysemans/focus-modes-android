@@ -1,6 +1,5 @@
 package be.nealgysemans.focusmodes.schedule
 
-import be.nealgysemans.focusmodes.data.MINUTES_PER_DAY
 import be.nealgysemans.focusmodes.data.normalizeMinuteOfDay
 import be.nealgysemans.focusmodes.engine.ScheduleWindow
 import java.time.LocalDate
@@ -15,7 +14,7 @@ import java.time.ZonedDateTime
  * unit-tested on the JVM. Midnight-wrapping windows ("23:00 to 07:00") are where
  * this kind of code goes wrong, and those bugs surface as a phone that stays silent
  * all morning, so the arithmetic is worth testing directly rather than through the
- * DAO. The one thing it takes from `data/` is `MINUTES_PER_DAY`, a plain `Int` constant in a
+ * DAO. The one thing it takes from `data/` is `normalizeMinuteOfDay`, a plain helper in a
  * file that is itself free of Android — a shared calendar fact rather than a dependency.
  */
 
@@ -124,7 +123,7 @@ private fun LocalDate.instantsAtMinuteOfDay(
     // Spring-forward DST gap: the clock time itself never occurs, and `modeIdActiveAt`
     // first observes `hour * 60 + minute >= start` at the instant the clock jumps forward.
     val gap = zone.rules.getTransition(local)
-    return if (gap != null) sequenceOf(gap.dateTimeAfter.atZone(zone)) else sequenceOf(atTime(local.toLocalTime()).atZone(zone))
+    return if (gap != null) sequenceOf(gap.dateTimeAfter.atZone(zone)) else sequenceOf(local.atZone(zone))
 }
 
 /** A full week plus a day, so a weekly-only window always yields a candidate. */

@@ -82,12 +82,13 @@ class ModeEngine(
         val modes = catalog.modes()
         modes.forEach { zen.ensureRule(it) }
 
-        val existingActiveId = current.activeModeId
-        if (existingActiveId != null && modes.none { it.id == existingActiveId }) {
+        val orphanedActiveId = current.activeModeId?.takeIf { id -> modes.none { it.id == id } }
+        if (orphanedActiveId != null) {
             // An active pointer naming a mode that no longer exists in the catalog must not
-            // hold a ghost user pin that blocks every schedule forever.
+            // hold a ghost user pin that blocks every schedule forever. Clear it in memory
+            // so activating a scheduled mode performs a single state write instead of a
+            // transient IDLE emission.
             current = current.copy(activeModeId = null, source = null, since = 0L)
-            state.write(current)
         }
 
         val pinnedMode = current.activeModeId
@@ -102,8 +103,13 @@ class ModeEngine(
         val activeModeId = current.activeModeId
         return when {
             desired == activeModeId -> {
-                desired?.let { healDrift(it, current.source ?: ActivationSource.SCHEDULE) }
-                Transition.NoChange
+                if (orphanedActiveId != null) {
+                    state.write(current)
+                    Transition.Deactivated(orphanedActiveId, ActivationSource.SCHEDULE)
+                } else {
+                    desired?.let { healDrift(it, current.source ?: ActivationSource.SCHEDULE) }
+                    Transition.NoChange
+                }
             }
 
             desired != null -> applyActivate(
