@@ -29,6 +29,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.Executors
 
 /**
@@ -99,7 +101,7 @@ class AppGraph private constructor(private val appContext: Context) {
 
     private val engine: ModeEngine by lazy {
         ModeEngine(
-            clock = Clock.systemDefaultZone(),
+            clock = SystemZoneClock,
             catalog = modeCatalog,
             schedules = scheduleSource,
             state = activeStateStore,
@@ -108,7 +110,7 @@ class AppGraph private constructor(private val appContext: Context) {
     }
 
     private val alarmScheduler: AlarmScheduler by lazy {
-        AlarmScheduler(appContext, scheduleSource, Clock.systemDefaultZone())
+        AlarmScheduler(appContext, scheduleSource, SystemZoneClock)
     }
 
     val statusNotifier: StatusNotifier by lazy { StatusNotifier(appContext) }
@@ -391,4 +393,17 @@ class AppGraph private constructor(private val appContext: Context) {
         /** Called once by [FocusModesApplication]. */
         internal fun create(context: Context): AppGraph = AppGraph(context.applicationContext)
     }
+}
+
+/**
+ * A [Clock] that resolves [ZoneId.systemDefault] on every read.
+ *
+ * `Clock.systemDefaultZone()` snapshots `ZoneId.systemDefault()` once when constructed and
+ * holds that zone forever, which leaves a long-lived process reconciling and arming
+ * alarms against the departure timezone after the user travels.
+ */
+internal object SystemZoneClock : Clock() {
+    override fun getZone(): ZoneId = ZoneId.systemDefault()
+    override fun withZone(zone: ZoneId): Clock = system(zone)
+    override fun instant(): Instant = Instant.now()
 }

@@ -176,4 +176,74 @@ class ModeEngineReconcileTest {
             zen.stateCalls,
         )
     }
+
+    @Test
+    fun `reconcile clears an orphaned active mode missing from the catalog`() {
+        val writes = mutableListOf<ActiveState>()
+        val recordingStore = object : ActiveStateStore {
+            private var current = ActiveState(
+                activeModeId = "deleted-mode",
+                source = ActivationSource.SCHEDULE,
+                since = 123L,
+            )
+
+            override fun read(): ActiveState = current
+            override fun write(state: ActiveState) {
+                writes += state
+                current = state
+            }
+        }
+        val localEngine = ModeEngine(
+            clock = clock,
+            catalog = FakeModeCatalog(listOf(work, sleep)),
+            schedules = schedules,
+            state = recordingStore,
+            zen = zen,
+        )
+
+        val first = localEngine.reconcile()
+
+        assertEquals(Transition.Deactivated("deleted-mode", ActivationSource.SCHEDULE), first)
+        assertTrue(recordingStore.read().isIdle)
+        assertEquals(1, writes.size)
+        assertEquals(Transition.NoChange, localEngine.reconcile())
+        assertEquals(1, writes.size)
+    }
+
+    @Test
+    fun `reconcile drops an orphaned user pin in a single write when a schedule applies`() {
+        val writes = mutableListOf<ActiveState>()
+        val recordingStore = object : ActiveStateStore {
+            private var current = ActiveState(
+                activeModeId = "deleted-mode",
+                source = ActivationSource.USER,
+                since = 123L,
+            )
+
+            override fun read(): ActiveState = current
+            override fun write(state: ActiveState) {
+                writes += state
+                current = state
+            }
+        }
+        val localEngine = ModeEngine(
+            clock = clock,
+            catalog = FakeModeCatalog(listOf(work, sleep)),
+            schedules = schedules,
+            state = recordingStore,
+            zen = zen,
+        )
+        schedules.desiredModeId = sleep.id
+
+        val transition = localEngine.reconcile()
+
+        assertEquals(Transition.Activated(sleep.id, ActivationSource.SCHEDULE), transition)
+        assertEquals(sleep.id, recordingStore.read().activeModeId)
+        assertEquals(ActivationSource.SCHEDULE, recordingStore.read().source)
+        assertEquals(
+            "must transition straight to the scheduled mode without writing a transient IDLE",
+            listOf(sleep.id),
+            writes.map { it.activeModeId },
+        )
+    }
 }

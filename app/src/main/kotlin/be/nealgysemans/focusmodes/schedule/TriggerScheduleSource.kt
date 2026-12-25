@@ -1,5 +1,7 @@
 package be.nealgysemans.focusmodes.schedule
 
+import be.nealgysemans.focusmodes.data.ISO_WEEK
+import be.nealgysemans.focusmodes.data.MINUTES_PER_DAY
 import be.nealgysemans.focusmodes.data.TriggerDao
 import be.nealgysemans.focusmodes.data.TriggerEntity
 import be.nealgysemans.focusmodes.data.TriggerType
@@ -64,12 +66,17 @@ class TriggerScheduleSource(private val triggerDao: TriggerDao) : ScheduleSource
  */
 internal fun TriggerEntity.toWindowOrNull(): ScheduleWindow? = runCatching {
     val json = JSONObject(paramsJson)
-    val days = json.getJSONArray("days")
+    val start = json.getInt("start")
+    val end = json.getInt("end")
+    if (start !in 0 until MINUTES_PER_DAY || end !in 0 until MINUTES_PER_DAY) return null
+    val daysArray = json.getJSONArray("days")
+    val days = (0 until daysArray.length()).map(daysArray::getInt)
+    if (days.any { it !in ISO_WEEK }) return null
     ScheduleWindow(
         triggerId = id,
         modeId = modeId,
-        startMinuteOfDay = json.getInt("start"),
-        endMinuteOfDay = json.getInt("end"),
-        daysOfWeek = (0 until days.length()).map(days::getInt).toSet(),
+        startMinuteOfDay = start,
+        endMinuteOfDay = end,
+        daysOfWeek = days.toSet(),
     )
 }.getOrNull()

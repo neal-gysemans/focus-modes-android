@@ -1,7 +1,9 @@
 package be.nealgysemans.focusmodes.schedule
 
-import be.nealgysemans.focusmodes.data.MINUTES_PER_DAY
+import be.nealgysemans.focusmodes.data.normalizeMinuteOfDay
 import be.nealgysemans.focusmodes.engine.ScheduleWindow
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
@@ -12,7 +14,7 @@ import java.time.ZonedDateTime
  * unit-tested on the JVM. Midnight-wrapping windows ("23:00 to 07:00") are where
  * this kind of code goes wrong, and those bugs surface as a phone that stays silent
  * all morning, so the arithmetic is worth testing directly rather than through the
- * DAO. The one thing it takes from `data/` is `MINUTES_PER_DAY`, a plain `Int` constant in a
+ * DAO. The one thing it takes from `data/` is `normalizeMinuteOfDay`, a plain helper in a
  * file that is itself free of Android — a shared calendar fact rather than a dependency.
  */
 
@@ -89,25 +91,39 @@ internal fun List<ScheduleWindow>.modeIdActiveAt(now: ZonedDateTime): String? {
 internal fun List<ScheduleWindow>.nextBoundaryAfter(now: ZonedDateTime): ZonedDateTime? {
     if (isEmpty()) return null
 
-    return (0..DAYS_TO_SCAN).asSequence()
+    // Start at -1 (yesterday) so a midnight-wrapping window that is still running in the
+    // small hours after midnight contributes its upcoming morning end boundary. Resolve each
+    // boundary as a local wall-clock time rather than `atStartOfDay().plusMinutes(...)`, so
+    // 23-hour and 25-hour DST transition days still fire on the scheduled clock minute.
+    return (-1..DAYS_TO_SCAN).asSequence()
         .flatMap { dayOffset ->
             val date = now.toLocalDate().plusDays(dayOffset.toLong())
-            val midnight = date.atStartOfDay(now.zone)
             asSequence()
                 .filter { window -> date.dayOfWeek.value in window.daysOfWeek }
                 .flatMap { window ->
-                    sequenceOf(
-                        midnight.plusMinutes(window.startMinuteOfDay.toLong()),
-                        // A wrapping window's end belongs to the following day.
-                        midnight.plusMinutes(
-                            window.endMinuteOfDay.toLong() +
-                                if (window.wrapsMidnight) MINUTES_PER_DAY.toLong() else 0L,
-                        ),
-                    )
+                    val endDate = if (window.wrapsMidnight) date.plusDays(1) else date
+                    date.instantsAtMinuteOfDay(window.startMinuteOfDay, now.zone) +
+                        endDate.instantsAtMinuteOfDay(window.endMinuteOfDay, now.zone)
                 }
         }
         .filter { it.isAfter(now) }
         .minOrNull()
+}
+
+private fun LocalDate.instantsAtMinuteOfDay(
+    minuteOfDay: Int,
+    zone: ZoneId,
+): Sequence<ZonedDateTime> {
+    val normalized = normalizeMinuteOfDay(minuteOfDay)
+    val local = atTime(normalized / 60, normalized % 60)
+    val offsets = zone.rules.getValidOffsets(local)
+    if (offsets.isNotEmpty()) {
+        return offsets.asSequence().map { offset -> ZonedDateTime.ofStrict(local, offset, zone) }
+    }
+    // Spring-forward DST gap: the clock time itself never occurs, and `modeIdActiveAt`
+    // first observes `hour * 60 + minute >= start` at the instant the clock jumps forward.
+    val gap = zone.rules.getTransition(local)
+    return if (gap != null) sequenceOf(gap.dateTimeAfter.atZone(zone)) else sequenceOf(local.atZone(zone))
 }
 
 /** A full week plus a day, so a weekly-only window always yields a candidate. */

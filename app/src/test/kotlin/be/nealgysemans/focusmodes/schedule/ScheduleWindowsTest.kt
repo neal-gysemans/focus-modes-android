@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZonedDateTime
 
 /**
  * The clock arithmetic every schedule depends on.
@@ -194,6 +195,69 @@ class ScheduleWindowsTest {
     @Test
     fun `a wrapping window's end boundary lands on the following day`() {
         assertEquals(tuesday.at("07:00"), listOf(nightly).nextBoundaryAfter(monday.at("23:30")))
+    }
+
+    @Test
+    fun `after midnight a wrapping window still reports its morning end boundary`() {
+        // Reconciling between 00:00 and 07:00 (a shade pull, a foreground resume, a reboot)
+        // must still see yesterday's occurrence ending at 07:00 rather than skipping ahead
+        // to tonight's 23:00 — or next Friday's 23:00 — and leaving the phone silent.
+        assertEquals(tuesday.at("07:00"), listOf(nightly).nextBoundaryAfter(tuesday.at("00:30")))
+        assertEquals(
+            saturday.at("07:00"),
+            listOf(fridayNight).nextBoundaryAfter(saturday.at("00:30")),
+        )
+    }
+
+    @Test
+    fun `fall-back DST still lands boundaries on the scheduled wall-clock minute`() {
+        // 2026-10-25 in Europe/Brussels is 25 hours long (03:00+02:00 falls back to 02:00+01:00).
+        // Adding fixed minutes from midnight would fire 07:00 at 06:00 and 09:00 at 08:00,
+        // before modeIdActiveAt changes, and then fail to re-arm.
+        val dstSaturday = LocalDate.parse("2026-10-24")
+        val dstSunday = LocalDate.parse("2026-10-25")
+        val sundayMorning = testWindow("trigger-sun", "sun", 9 * 60, 17 * 60, setOf(7))
+
+        assertEquals(
+            dstSunday.at("07:00"),
+            listOf(nightly).nextBoundaryAfter(dstSaturday.at("23:30")),
+        )
+        assertEquals(
+            dstSunday.at("09:00"),
+            listOf(sundayMorning).nextBoundaryAfter(dstSunday.at("08:00")),
+        )
+
+        // During the repeated 02:00..02:59 hour, both offsets (+02:00 then +01:00) are emitted.
+        val overlapStart = testWindow("trigger-overlap", "overlap", 2 * 60 + 30, 7 * 60, setOf(7))
+        val firstOccurrence = ZonedDateTime.parse("2026-10-25T02:30+02:00[Europe/Brussels]")
+        val secondOccurrence = ZonedDateTime.parse("2026-10-25T02:30+01:00[Europe/Brussels]")
+        assertEquals(
+            firstOccurrence,
+            listOf(overlapStart).nextBoundaryAfter(
+                ZonedDateTime.parse("2026-10-25T01:30+02:00[Europe/Brussels]"),
+            ),
+        )
+        assertEquals(
+            secondOccurrence,
+            listOf(overlapStart).nextBoundaryAfter(firstOccurrence),
+        )
+    }
+
+    @Test
+    fun `spring-forward DST lands on wall-clock time and snaps gap times to the jump`() {
+        // 2026-03-29 in Europe/Brussels skips 02:00..02:59 (01:59:59+01:00 -> 03:00:00+02:00).
+        val springSaturday = LocalDate.parse("2026-03-28")
+        val springSunday = LocalDate.parse("2026-03-29")
+        val gapStart = testWindow("trigger-gap", "gap", 2 * 60 + 30, 7 * 60, setOf(7))
+
+        assertEquals(
+            springSunday.at("07:00"),
+            listOf(nightly).nextBoundaryAfter(springSaturday.at("23:30")),
+        )
+        assertEquals(
+            springSunday.at("03:00"),
+            listOf(gapStart).nextBoundaryAfter(springSunday.at("01:30")),
+        )
     }
 
     @Test

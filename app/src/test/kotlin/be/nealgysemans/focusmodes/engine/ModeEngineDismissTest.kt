@@ -132,6 +132,27 @@ class ModeEngineDismissTest {
         assertEquals(null, store.state.dismissedModeId)
     }
 
+    @Test
+    fun `dismissing an overnight schedule after midnight lapses at that morning's end`() {
+        // Nightly 23:00–07:00. Waking early at 05:30 and turning Sleep off must only
+        // dismiss until 07:00 this morning — not skip tonight's 23:00 run as well.
+        schedules.windows = listOf(window("s1", sleep.id, start = 23 * 60, end = 7 * 60))
+        clock.instant = Instant.parse("2026-09-30T05:30:00Z")
+        engine.reconcile()
+        assertEquals(sleep.id, store.state.activeModeId)
+
+        engine.onEvent(userDeactivate(sleep.id))
+
+        assertEquals(Instant.parse("2026-09-30T07:00:00Z").toEpochMilli(), store.state.dismissedUntil)
+
+        clock.instant = Instant.parse("2026-09-30T06:30:00Z")
+        assertEquals(Transition.NoChange, engine.reconcile())
+        assertTrue(store.state.isIdle)
+
+        clock.instant = Instant.parse("2026-09-30T23:00:00Z")
+        assertEquals(Transition.Activated(sleep.id, ActivationSource.SCHEDULE), engine.reconcile())
+    }
+
     private fun userDeactivate(modeId: String) =
         TriggerEvent(ActivationSource.USER, modeId, Direction.DEACTIVATE)
 

@@ -156,6 +156,10 @@ class ScheduleParamsTest {
         assertNull(triggerWith("""{"start":540,"end":600}""").toWindowOrNull())
         assertNull(triggerWith("""{"end":600,"days":[1]}""").toWindowOrNull())
         assertNull(triggerWith("").toWindowOrNull())
+        assertNull(triggerWith("""{"start":-1,"end":600,"days":[1]}""").toWindowOrNull())
+        assertNull(triggerWith("""{"start":540,"end":1440,"days":[1]}""").toWindowOrNull())
+        assertNull(triggerWith("""{"start":540,"end":600,"days":[0]}""").toWindowOrNull())
+        assertNull(triggerWith("""{"start":540,"end":600,"days":[8]}""").toWindowOrNull())
     }
 
     // --- helpers --------------------------------------------------------------
